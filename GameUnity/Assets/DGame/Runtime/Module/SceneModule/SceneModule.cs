@@ -20,6 +20,15 @@ namespace DGame
         /// </summary>
         public string CurrentMainSceneName { get; private set; } = string.Empty;
 
+        /// <summary>
+        /// 获取默认资源包（场景加载使用默认包）
+        /// </summary>
+        private static ResourcePackage GetDefaultPackage()
+        {
+            var resourceModule = ModuleSystem.GetModule<IResourceModule>();
+            return YooAssets.GetPackage(resourceModule?.DefaultPackageName ?? "DefaultPackage");
+        }
+
         public override void OnCreate()
         {
             m_currentMainScene = null;
@@ -30,7 +39,7 @@ namespace DGame
         {
             foreach (var sceneHandle in m_subScenes.Values)
             {
-                sceneHandle?.UnloadAsync();
+                sceneHandle?.UnloadSceneAsync();
             }
 
             m_subScenes.Clear();
@@ -57,8 +66,7 @@ namespace DGame
                         throw new DGameException($"子场景已经加载过了 Scene: {location}");
                     }
 
-                    subScene = YooAssets.LoadSceneAsync(location, sceneMode, LocalPhysicsMode.None, suspendLoad,
-                        priority);
+                    subScene = GetDefaultPackage().LoadSceneAsync(location, sceneMode, LocalPhysicsMode.None, suspendLoad, priority);
 
                     m_subScenes.Add(location, subScene);
 
@@ -74,7 +82,7 @@ namespace DGame
                         }
                         else
                         {
-                            await subScene.ToUniTask();
+                            await subScene;
                         }
                     }
                     catch (Exception e)
@@ -94,25 +102,32 @@ namespace DGame
 
                     CurrentMainSceneName = location;
 
-                    m_currentMainScene = YooAssets.LoadSceneAsync(location, sceneMode, LocalPhysicsMode.None,
+                    m_currentMainScene = GetDefaultPackage().LoadSceneAsync(location, sceneMode, LocalPhysicsMode.None,
                         suspendLoad, priority);
 
-                    if (progressCallBack != null)
+                    try
                     {
-                        while (!m_currentMainScene.IsDone && m_currentMainScene.IsValid)
+                        if (progressCallBack != null)
                         {
-                            progressCallBack.Invoke(m_currentMainScene.Progress);
-                            await UniTask.Yield();
+                            while (!m_currentMainScene.IsDone && m_currentMainScene.IsValid)
+                            {
+                                progressCallBack.Invoke(m_currentMainScene.Progress);
+                                await UniTask.Yield();
+                            }
                         }
+                        else
+                        {
+                            await m_currentMainScene;
+                        }
+
+                        ModuleSystem.GetModule<IResourceModule>().ForceUnloadUnusedAssets(gcCollect);
+
+                        return m_currentMainScene.SceneObject;
                     }
-                    else
+                    catch (Exception e)
                     {
-                        await m_currentMainScene.ToUniTask();
+                        throw new DGameException($"主场景加载异常: {e}");
                     }
-
-                    ModuleSystem.GetModule<IResourceModule>().ForceUnloadUnusedAssets(gcCollect);
-
-                    return m_currentMainScene.SceneObject;
                 }
             }
             finally
@@ -139,7 +154,7 @@ namespace DGame
                     return;
                 }
 
-                subScene = YooAssets.LoadSceneAsync(location, sceneMode, LocalPhysicsMode.None, suspendLoad, priority);
+                subScene = GetDefaultPackage().LoadSceneAsync(location, sceneMode, LocalPhysicsMode.None, suspendLoad, priority);
 
                 subScene.Completed += handle =>
                 {
@@ -164,7 +179,7 @@ namespace DGame
 
                 CurrentMainSceneName = location;
 
-                m_currentMainScene = YooAssets.LoadSceneAsync(location, sceneMode, LocalPhysicsMode.None, suspendLoad, priority);
+                m_currentMainScene = GetDefaultPackage().LoadSceneAsync(location, sceneMode, LocalPhysicsMode.None, suspendLoad, priority);
 
                 m_currentMainScene.Completed += handle =>
                 {
@@ -223,7 +238,7 @@ namespace DGame
             {
                 if (m_currentMainScene != null)
                 {
-                    return m_currentMainScene.UnSuspend();
+                    return m_currentMainScene.AllowSceneActivation();
                 }
 
                 return false;
@@ -232,7 +247,7 @@ namespace DGame
             m_subScenes.TryGetValue(location, out var subScene);
             if (subScene != null)
             {
-                return subScene.UnSuspend();
+                return subScene.AllowSceneActivation();
             }
 
             DLogger.Warning($"主场景无效资源路径:{location}");
@@ -273,7 +288,7 @@ namespace DGame
                     return false;
                 }
 
-                var unloadOperation = subScene.UnloadAsync();
+                var unloadOperation = subScene.UnloadSceneAsync();
 
                 if (progressCallBack != null)
                 {
@@ -285,7 +300,7 @@ namespace DGame
                 }
                 else
                 {
-                    await unloadOperation.ToUniTask();
+                    await unloadOperation;
                 }
 
                 m_subScenes.Remove(location);
@@ -313,8 +328,7 @@ namespace DGame
                     return;
                 }
 
-                subScene.UnloadAsync();
-                subScene.UnloadAsync().Completed += _ =>
+                subScene.UnloadSceneAsync().Completed += _ =>
                 {
                     m_subScenes.Remove(location);
                     m_handlingScene.Remove(location);

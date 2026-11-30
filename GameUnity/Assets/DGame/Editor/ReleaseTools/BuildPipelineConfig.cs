@@ -45,7 +45,7 @@ namespace DGame
 
         public EFileNameStyle FileNameStyle { get; set; } = EFileNameStyle.BundleName_HashName;
 
-        public EBuildinFileCopyOption BuildinFileCopyOption { get; set; } = EBuildinFileCopyOption.ClearAndCopyAll;
+        public EBundledCopyOption BuildinFileCopyOption { get; set; } = EBundledCopyOption.ClearAndCopyAll;
 
         public bool ClearBuildCacheFiles { get; set; }
 

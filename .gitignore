@@ -31,3 +31,4 @@ Tools/BuildTools/Log/
 /.agents/**/__pycache__/
 /.agents/**/*.pyc
 /.luban_cache/
+*.slnx

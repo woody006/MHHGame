@@ -33,9 +33,9 @@ namespace Procedure
             LauncherMgr.ShowUI<LoadUpdateUI>(UpdateUIDefine.Instance.Init_Resource_Update_Manifest_Tips);
             // 1.获取资源清单的版本信息
             var operation1 = m_resourceModule.RequestPackageVersionAsync();
-            await operation1.ToUniTask();
+            await operation1;
 
-            if (operation1.Status != EOperationStatus.Succeed)
+            if (operation1.Status != EOperationStatus.Succeeded)
             {
                 OnInitResourcesError(operation1.Error);
                 return;
@@ -52,8 +52,8 @@ namespace Procedure
             DLogger.Info($"======== 初始化资源版本 : {packageVersion} ========");
             // 2.传入版本信息更新资源清单
             var operation2 = m_resourceModule.UpdatePackageManifestAsync(packageVersion);
-            await operation2.ToUniTask();
-            if (operation2.Status != EOperationStatus.Succeed)
+            await operation2;
+            if (operation2.Status != EOperationStatus.Succeeded)
             {
                 OnInitResourcesError(operation2.Error);
                 return;

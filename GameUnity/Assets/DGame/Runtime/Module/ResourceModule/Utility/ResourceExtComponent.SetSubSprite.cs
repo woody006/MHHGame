@@ -23,6 +23,15 @@ namespace DGame
 
         private readonly Dictionary<string, SubSpriteAsset> m_subSpriteAssets = new Dictionary<string, SubSpriteAsset>();
 
+        /// <summary>
+        /// 获取默认资源包（子图集加载使用默认包）
+        /// </summary>
+        private static ResourcePackage GetDefaultPackage()
+        {
+            var resourceModule = ModuleSystem.GetModule<IResourceModule>();
+            return YooAssets.GetPackage(resourceModule?.DefaultPackageName ?? "DefaultPackage");
+        }
+
         public async UniTask SetSubSprite(ISetAssetObject setAssetObject, string spriteName, CancellationToken cancellationToken)
         {
             var target = setAssetObject.TargetObject;
@@ -40,8 +49,8 @@ namespace DGame
             try
             {
                 linkedTokenSource.Token.ThrowIfCancellationRequested();
-                var assetInfo = YooAssets.GetAssetInfo(location);
-                if (assetInfo.IsInvalid)
+                var assetInfo = GetDefaultPackage().GetAssetInfo(location);
+                if (!assetInfo.IsValid)
                 {
                     throw new DGameException($"Invalid location: {location}");
                 }
@@ -53,8 +62,8 @@ namespace DGame
                     asset = new SubSpriteAsset
                     {
                         Handle = isAtlas
-                            ? (HandleBase)YooAssets.LoadAssetAsync<SpriteAtlas>(location)
-                            : YooAssets.LoadSubAssetsAsync<Sprite>(location)
+                            ? (HandleBase)GetDefaultPackage().LoadAssetAsync<SpriteAtlas>(location)
+                            : GetDefaultPackage().LoadSubAssetsAsync<Sprite>(location)
                     };
                     // 在等待前缓存，列表并发加载共享同一个句柄。
                     m_subSpriteAssets.Add(location, asset);
@@ -67,9 +76,9 @@ namespace DGame
                 {
                     return;
                 }
-                if (asset.Handle.Status != EOperationStatus.Succeed)
+                if (asset.Handle.Status != EOperationStatus.Succeeded)
                 {
-                    throw new DGameException($"Failed to load sprites: {location} ({assetInfo.AssetPath}), {asset.Handle.LastError}");
+                    throw new DGameException($"Failed to load sprites: {location} ({assetInfo.AssetPath}), {asset.Handle.Error}");
                 }
                 Sprite subSprite;
                 if (asset.Handle is AssetHandle atlasHandle)

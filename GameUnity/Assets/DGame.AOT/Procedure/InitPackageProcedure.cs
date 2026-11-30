@@ -30,7 +30,7 @@ namespace Procedure
             {
                 var initOperation = await m_resourceModule.InitPackage(m_resourceModule.DefaultPackageName);
 
-                if (initOperation.Status == EOperationStatus.Succeed)
+                if (initOperation.Status == EOperationStatus.Succeeded)
                 {
                     var updateUIDefineTextAsset = Resources.Load<TextAsset>(Settings.UpdateSettings.UpdateUIDefineConfigPath);
                     // 热更新文本初始化

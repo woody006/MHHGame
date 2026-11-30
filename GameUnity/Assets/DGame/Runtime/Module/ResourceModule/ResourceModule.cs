@@ -72,21 +72,21 @@ namespace DGame
         {
             // YooAsset初始化
             YooAssets.Initialize(new ResourceLogger());
-            YooAssets.SetOperationSystemMaxTimeSlice(Milliseconds);
+            YooAssets.SetAsyncOperationMaxTimeSlice(Milliseconds);
 
             // 创建默认资源包
-            DefaultPackage = YooAssets.TryGetPackage(DefaultPackageName);
+            YooAssets.TryGetPackage(DefaultPackageName, out var defaultPackage);
+            DefaultPackage = defaultPackage;
             if (DefaultPackage == null)
             {
                 DefaultPackage = YooAssets.CreatePackage(DefaultPackageName);
-                YooAssets.SetDefaultPackage(DefaultPackage);
             }
 
             IObjectPoolModule objectPoolManager = ModuleSystem.GetModule<IObjectPoolModule>();
             SetObjectPoolModule(objectPoolManager);
         }
 
-        public async UniTask<InitializationOperation> InitPackage(string packageName, bool needInitMainFest = false)
+        public async UniTask<InitializePackageOperation> InitPackage(string packageName, bool needInitMainFest = false)
         {
 #if UNITY_EDITOR
 
@@ -99,7 +99,7 @@ namespace DGame
 #endif
             if (m_packagesMap.TryGetValue(packageName, out var resourcePackage))
             {
-                if (resourcePackage.InitializeStatus is EOperationStatus.Processing or EOperationStatus.Succeed)
+                if (resourcePackage.InitializeStatus is EOperationStatus.Processing or EOperationStatus.Succeeded)
                 {
                     DLogger.Error($"资源系统已经初始化过资源包：{packageName}");
                     return null;
@@ -109,58 +109,64 @@ namespace DGame
             }
 
             // 创建资源包类 并缓存
-            var package = YooAssets.TryGetPackage(packageName);
-            if (package == null)
+            if (YooAssets.TryGetPackage(packageName, out var package) == false)
             {
                 package = YooAssets.CreatePackage(packageName);
             }
             m_packagesMap[packageName] = package;
 
-            InitializationOperation initOperation = null;
+            InitializePackageOperation initOperation = null;
             // 创建解密服务
-            IDecryptionServices decryptionServices = CreateDecryptionServices();
+            IBundleDecryptor decryptionServices = CreateDecryptionServices();
 
             switch (playMode)
             {
                 case EPlayMode.EditorSimulateMode:
+                {
                     // 编辑器模式下
-                    var buildResult = EditorSimulateModeHelper.SimulateBuild(packageName);
+                    var buildResult = EditorSimulateBuildInvoker.Build(packageName, (int)EBundleType.VirtualAssetBundle);
                     var editorPackageRoot = buildResult.PackageRootDirectory;
-                    var editorCreateParam = new EditorSimulateModeParameters
+                    var editorCreateParam = new EditorSimulateModeOptions
                     {
                         EditorFileSystemParameters = FileSystemParameters.CreateDefaultEditorFileSystemParameters(editorPackageRoot),
                         AutoUnloadBundleWhenUnused = AutoUnloadBundleWhenUnused
                     };
-                    initOperation = package.InitializeAsync(editorCreateParam);
+                    initOperation = package.InitializePackageAsync(editorCreateParam);
                     break;
+                }
 
                 case EPlayMode.OfflinePlayMode:
+                {
                     // 单机运行模式
-                    var offlineCreateParam = new OfflinePlayModeParameters
+                    var offlineCreateParam = new OfflinePlayModeOptions
                     {
-                        BuildinFileSystemParameters = FileSystemParameters.CreateDefaultBuildinFileSystemParameters(decryptionServices),
+                        BuiltinFileSystemParameters = CreateBuiltinFileSystemParameters(decryptionServices),
                         AutoUnloadBundleWhenUnused = AutoUnloadBundleWhenUnused
                     };
-                    initOperation = package.InitializeAsync(offlineCreateParam);
+                    initOperation = package.InitializePackageAsync(offlineCreateParam);
                     break;
+                }
 
                 case EPlayMode.HostPlayMode:
+                {
                     // 联机运行模式
-                    IRemoteServices hostPlayRemoteServices = new RemoteServices(HostServerURL, FallbackHostServerURL);
-                    var hostPlayCreateParam = new HostPlayModeParameters
+                    IRemoteService hostPlayRemoteServices = new RemoteServices(HostServerURL, FallbackHostServerURL);
+                    var hostPlayCreateParam = new HostPlayModeOptions
                     {
-                        BuildinFileSystemParameters = FileSystemParameters.CreateDefaultBuildinFileSystemParameters(decryptionServices),
-                        CacheFileSystemParameters = FileSystemParameters.CreateDefaultCacheFileSystemParameters(hostPlayRemoteServices, decryptionServices),
+                        BuiltinFileSystemParameters = CreateBuiltinFileSystemParameters(decryptionServices),
+                        CacheFileSystemParameters = CreateSandboxFileSystemParameters(hostPlayRemoteServices, decryptionServices),
                         AutoUnloadBundleWhenUnused = AutoUnloadBundleWhenUnused
                     };
-                    initOperation = package.InitializeAsync(hostPlayCreateParam);
+                    initOperation = package.InitializePackageAsync(hostPlayCreateParam);
                     break;
+                }
 
                 case EPlayMode.WebPlayMode:
+                {
                     // WebGL运行模式
-                    var webGLCreateParam = new WebPlayModeParameters();
-                    IWebDecryptionServices webDecryptionServices = CreateWebDecryptionServices();
-                    IRemoteServices webGLRemoteServices = new RemoteServices(HostServerURL, FallbackHostServerURL);
+                    var webGLCreateParam = new WebPlayModeOptions();
+                    IBundleMemoryDecryptor webDecryptionServices = CreateWebDecryptionServices();
+                    IRemoteService webGLRemoteServices = new RemoteServices(HostServerURL, FallbackHostServerURL);
 
 #if UNITY_WEBGL && WEIXINMINIGAME && !UNITY_EDITOR
                 DLogger.Info("======================= WEIXINMINIGAME =======================");
@@ -172,32 +178,33 @@ namespace DGame
                     DLogger.Info("======================= UNITY_WEBGL =======================");
                     if (LoadResWayWebGL == LoadResWayWebGL.Remote)
                     {
-                        webGLCreateParam.WebRemoteFileSystemParameters = FileSystemParameters.CreateDefaultWebRemoteFileSystemParameters(webGLRemoteServices, webDecryptionServices);
+                        webGLCreateParam.WebNetworkFileSystemParameters = CreateWebNetworkFileSystemParameters(webGLRemoteServices, webDecryptionServices);
                     }
-                    webGLCreateParam.WebServerFileSystemParameters = FileSystemParameters.CreateDefaultWebServerFileSystemParameters(webDecryptionServices);
+                    webGLCreateParam.WebServerFileSystemParameters = CreateWebServerFileSystemParameters(webDecryptionServices);
 #endif
                     webGLCreateParam.AutoUnloadBundleWhenUnused = AutoUnloadBundleWhenUnused;
-                    initOperation = package.InitializeAsync(webGLCreateParam);
+                    initOperation = package.InitializePackageAsync(webGLCreateParam);
                     break;
+                }
             }
 
-            await initOperation.ToUniTask();
-            // DLogger.Info($"======== 初始化资源包版本：{initOperation?.Status} ========");
+            await initOperation;
 
             if (needInitMainFest)
             {
                 // 请求资源清单的版本信息
                 var requestPackageVersionOperation = package.RequestPackageVersionAsync();
                 await requestPackageVersionOperation;
-                if (requestPackageVersionOperation.Status == EOperationStatus.Succeed)
+                if (requestPackageVersionOperation.Status == EOperationStatus.Succeeded)
                 {
                     // 传入资源版本信息更新资源清单
-                    var updatePackageManifestAsync = package.UpdatePackageManifestAsync(requestPackageVersionOperation.PackageVersion);
-                    await updatePackageManifestAsync;
+                    var loadPackageManifestOperation = package.LoadPackageManifestAsync(
+                        new LoadPackageManifestOptions(requestPackageVersionOperation.PackageVersion, 60));
+                    await loadPackageManifestOperation;
 
-                    if (updatePackageManifestAsync.Status == EOperationStatus.Failed)
+                    if (loadPackageManifestOperation.Status == EOperationStatus.Failed)
                     {
-                        DLogger.Fatal($"更新资源清单失败: {updatePackageManifestAsync.Status}");
+                        DLogger.Fatal($"更新资源清单失败: {loadPackageManifestOperation.Status}");
                     }
                 }
                 else
@@ -216,7 +223,7 @@ namespace DGame
         /// <summary>
         /// 创建解密服务
         /// </summary>
-        private IDecryptionServices CreateDecryptionServices()
+        private IBundleDecryptor CreateDecryptionServices()
             => EncryptionType switch
             {
                 EncryptionType.FileOffset => new FileOffsetDecryption(),
@@ -227,13 +234,74 @@ namespace DGame
         /// <summary>
         /// 创建WebGL解密服务。
         /// </summary>
-        private IWebDecryptionServices CreateWebDecryptionServices()
+        private IBundleMemoryDecryptor CreateWebDecryptionServices()
             => EncryptionType switch
             {
                 EncryptionType.FileOffset => new FileOffsetWebDecryption(),
                 EncryptionType.FileStream => new FileStreamWebDecryption(),
                 _ => null
             };
+
+        /// <summary>
+        /// 创建内置文件系统参数（StreamingAssets）
+        /// </summary>
+        private FileSystemParameters CreateBuiltinFileSystemParameters(IBundleDecryptor decryptor)
+        {
+            var parameters = FileSystemParameters.CreateDefaultBuiltinFileSystemParameters();
+            if (decryptor != null)
+            {
+                parameters.AddParameter(EFileSystemParameter.AssetBundleDecryptor, decryptor);
+                parameters.AddParameter(EFileSystemParameter.RawBundleDecryptor, decryptor);
+            }
+
+            return parameters;
+        }
+
+        /// <summary>
+        /// 创建沙盒缓存文件系统参数（联机模式）
+        /// </summary>
+        private FileSystemParameters CreateSandboxFileSystemParameters(IRemoteService remoteService, IBundleDecryptor decryptor)
+        {
+            var parameters = FileSystemParameters.CreateDefaultSandboxFileSystemParameters(remoteService);
+            if (decryptor != null)
+            {
+                parameters.AddParameter(EFileSystemParameter.AssetBundleDecryptor, decryptor);
+                parameters.AddParameter(EFileSystemParameter.RawBundleDecryptor, decryptor);
+            }
+
+            return parameters;
+        }
+
+        /// <summary>
+        /// 创建WebGL网络文件系统参数
+        /// </summary>
+        private FileSystemParameters CreateWebNetworkFileSystemParameters(IRemoteService remoteService,
+            IBundleMemoryDecryptor decryptor)
+        {
+            var parameters = FileSystemParameters.CreateDefaultWebNetworkFileSystemParameters(remoteService);
+            if (decryptor != null)
+            {
+                parameters.AddParameter(EFileSystemParameter.AssetBundleDecryptor, decryptor);
+                parameters.AddParameter(EFileSystemParameter.RawBundleDecryptor, decryptor);
+            }
+
+            return parameters;
+        }
+
+        /// <summary>
+        /// 创建WebGL服务器文件系统参数
+        /// </summary>
+        private FileSystemParameters CreateWebServerFileSystemParameters(IBundleMemoryDecryptor decryptor)
+        {
+            var parameters = FileSystemParameters.CreateDefaultWebServerFileSystemParameters();
+            if (decryptor != null)
+            {
+                parameters.AddParameter(EFileSystemParameter.AssetBundleDecryptor, decryptor);
+                parameters.AddParameter(EFileSystemParameter.RawBundleDecryptor, decryptor);
+            }
+
+            return parameters;
+        }
 
         #endregion
 
@@ -273,16 +341,16 @@ namespace DGame
             var package = string.IsNullOrEmpty(customPackageName)
                 ? YooAssets.GetPackage(DefaultPackageName)
                 : YooAssets.GetPackage(customPackageName);
-            return package?.RequestPackageVersionAsync(appendTimeTicks, timeout);
+            return package?.RequestPackageVersionAsync(new RequestPackageVersionOptions(appendTimeTicks, timeout));
         }
 
-        public UpdatePackageManifestOperation UpdatePackageManifestAsync(string packageVersion, int timeout = 60,
+        public LoadPackageManifestOperation UpdatePackageManifestAsync(string packageVersion, int timeout = 60,
             string customPackageName = "")
         {
             var package = string.IsNullOrEmpty(customPackageName)
                 ? YooAssets.GetPackage(DefaultPackageName)
                 : YooAssets.GetPackage(customPackageName);
-            return package?.UpdatePackageManifestAsync(packageVersion, timeout);
+            return package?.LoadPackageManifestAsync(new LoadPackageManifestOptions(packageVersion, timeout));
         }
 
         public ResourceDownloaderOperation CreateResourceDownloader(string customPackageName = "")
@@ -290,20 +358,21 @@ namespace DGame
             var package = string.IsNullOrEmpty(customPackageName)
                 ? YooAssets.GetPackage(DefaultPackageName)
                 : YooAssets.GetPackage(customPackageName);
-            return Downloader = package?.CreateResourceDownloader(DownloadingMaxNum, FailedTryAgainNum);
+            return Downloader = package?.CreateResourceDownloader(
+                new ResourceDownloaderOptions(DownloadingMaxNum, FailedTryAgainNum));
         }
 
         #endregion
 
         #region Clear
 
-        public ClearCacheFilesOperation ClearCacheFilesAsync(EFileClearMode clearMode = EFileClearMode.ClearUnusedBundleFiles,
+        public ClearCacheOperation ClearCacheFilesAsync(EFileClearMode clearMode = EFileClearMode.ClearUnusedBundleFiles,
             string customPackageName = "")
         {
             var package = string.IsNullOrEmpty(customPackageName)
                 ? YooAssets.GetPackage(DefaultPackageName)
                 : YooAssets.GetPackage(customPackageName);
-            return package?.ClearCacheFilesAsync(clearMode);
+            return package?.ClearCacheAsync(new ClearCacheOptions(clearMode.ToString()));
         }
 
         public void ClearAllBundleFiles(string customPackageName = "")
@@ -334,7 +403,7 @@ namespace DGame
 
             foreach (var package in m_packagesMap.Values)
             {
-                if (package != null && package.InitializeStatus == EOperationStatus.Succeed)
+                if (package != null && package.InitializeStatus == EOperationStatus.Succeeded)
                 {
                     package.UnloadUnusedAssetsAsync();
                 }
@@ -349,7 +418,7 @@ namespace DGame
 #else
             foreach (var package in m_packagesMap.Values)
             {
-                if (package != null && package.InitializeStatus == EOperationStatus.Succeed)
+                if (package != null && package.InitializeStatus == EOperationStatus.Succeeded)
                 {
                     package.UnloadAllAssetsAsync();
                 }
@@ -368,13 +437,13 @@ namespace DGame
 
         public AssetInfo[] GetAssetInfos(string resTag, string packageName = "")
             => string.IsNullOrEmpty(packageName)
-                ? YooAssets.GetAssetInfos(resTag)
-                : YooAssets.GetPackage(packageName)?.GetAssetInfos(resTag);
+                ? YooAssets.GetPackage(DefaultPackageName).GetAssetInfos(resTag)
+                : YooAssets.GetPackage(packageName).GetAssetInfos(resTag);
 
         public AssetInfo[] GetAssetInfos(string[] tags, string packageName = "")
             => string.IsNullOrEmpty(packageName)
-                ? YooAssets.GetAssetInfos(tags)
-                : YooAssets.GetPackage(packageName)?.GetAssetInfos(tags);
+                ? YooAssets.GetPackage(DefaultPackageName).GetAssetInfos(tags)
+                : YooAssets.GetPackage(packageName).GetAssetInfos(tags);
 
         public AssetInfo GetAssetInfo(string location, string packageName = "")
         {
@@ -390,7 +459,7 @@ namespace DGame
                     return assetInfo;
                 }
 
-                assetInfo = YooAssets.GetAssetInfo(location);
+                assetInfo = YooAssets.GetPackage(DefaultPackageName).GetAssetInfo(location);
                 m_assetInfosMap[location] = assetInfo;
                 return assetInfo;
             }
@@ -425,8 +494,8 @@ namespace DGame
         /// <param name="packageName">资源包名称</param>
         public bool IsNeedDownloadFromRemote(string location, string packageName = "")
             => string.IsNullOrEmpty(packageName)
-                ? YooAssets.IsNeedDownloadFromRemote(location)
-                : YooAssets.GetPackage(packageName).IsNeedDownloadFromRemote(location);
+                ? YooAssets.GetPackage(DefaultPackageName).GetDownloadSize(location) > 0
+                : YooAssets.GetPackage(packageName).GetDownloadSize(location) > 0;
 
         /// <summary>
         /// 是否需要从远端更新下载
@@ -435,8 +504,8 @@ namespace DGame
         /// <param name="packageName">资源包名称</param>
         public bool IsNeedDownloadFromRemote(AssetInfo assetInfo, string packageName = "")
             => string.IsNullOrEmpty(packageName)
-                ? YooAssets.IsNeedDownloadFromRemote(assetInfo)
-                : YooAssets.GetPackage(packageName).IsNeedDownloadFromRemote(assetInfo);
+                ? YooAssets.GetPackage(DefaultPackageName).GetDownloadSize(assetInfo) > 0
+                : YooAssets.GetPackage(packageName).GetDownloadSize(assetInfo) > 0;
 
         public CheckAssetStatus ContainsAsset(string location, string packageName = "")
         {
@@ -466,8 +535,8 @@ namespace DGame
 
         public bool CheckLocationValid(string location, string packageName = "")
             => string.IsNullOrEmpty(packageName)
-                ? YooAssets.CheckLocationValid(location)
-                : YooAssets.GetPackage(packageName).CheckLocationValid(location);
+                ? YooAssets.GetPackage(DefaultPackageName).IsLocationValid(location)
+                : YooAssets.GetPackage(packageName).IsLocationValid(location);
 
         #endregion
 
@@ -956,16 +1025,16 @@ namespace DGame
 
         private AssetHandle GetAssetHandleSync(string location, Type assetType, string packageName = "")
             => string.IsNullOrEmpty(packageName)
-                ? YooAssets.LoadAssetSync(location, assetType)
-                : YooAssets.GetPackage(packageName)?.LoadAssetSync(location, assetType);
+                ? YooAssets.GetPackage(DefaultPackageName).LoadAssetSync(location, assetType)
+                : YooAssets.GetPackage(packageName).LoadAssetSync(location, assetType);
 
         private AssetHandle GetAssetHandleAsync<T>(string location, string packageName = "")
             => GetAssetHandleAsync(location, typeof(T), packageName);
 
         private AssetHandle GetAssetHandleAsync(string location, Type assetType, string packageName = "")
             => string.IsNullOrEmpty(packageName)
-                ? YooAssets.LoadAssetAsync(location, assetType)
-                : YooAssets.GetPackage(packageName)?.LoadAssetAsync(location, assetType);
+                ? YooAssets.GetPackage(DefaultPackageName).LoadAssetAsync(location, assetType)
+                : YooAssets.GetPackage(packageName).LoadAssetAsync(location, assetType);
 
         #endregion
     }

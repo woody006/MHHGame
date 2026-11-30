@@ -314,7 +314,7 @@ namespace DGame
                         m_config.UseAssetDependencyDB);
                     m_config.ClearBuildCacheFiles = EditorGUILayout.ToggleLeft("清理构建缓存（禁用增量构建）",
                         m_config.ClearBuildCacheFiles);
-                    m_config.BuildinFileCopyOption = (EBuildinFileCopyOption)EditorGUILayout.EnumPopup(
+                    m_config.BuildinFileCopyOption = (EBundledCopyOption)EditorGUILayout.EnumPopup(
                         "内置文件复制方式", m_config.BuildinFileCopyOption);
                     m_config.FileNameStyle = (EFileNameStyle)EditorGUILayout.EnumPopup("文件名风格",
                         m_config.FileNameStyle);
@@ -676,10 +676,10 @@ namespace DGame
         private static string[] GetCollectorPackageNames(string currentPackageName)
         {
             var packageNames = new List<string>();
-            AssetBundleCollectorSetting collectorSetting = AssetBundleCollectorSettingData.Setting;
+            BundleCollectorSetting collectorSetting = BundleCollectorSettingData.Setting;
             if (collectorSetting != null && collectorSetting.Packages != null)
             {
-                foreach (AssetBundleCollectorPackage package in collectorSetting.Packages)
+                foreach (BundleCollectorPackage package in collectorSetting.Packages)
                 {
                     if (!string.IsNullOrWhiteSpace(package.PackageName)
                         && !packageNames.Contains(package.PackageName))
@@ -811,7 +811,7 @@ namespace DGame
                     defaults.EnableSharePackRule),
                 FileNameStyle = (EFileNameStyle)EditorPrefs.GetInt(EDITOR_PREFS_PREFIX + "FileNameStyle",
                     (int)defaults.FileNameStyle),
-                BuildinFileCopyOption = (EBuildinFileCopyOption)EditorPrefs.GetInt(
+                BuildinFileCopyOption = (EBundledCopyOption)EditorPrefs.GetInt(
                     EDITOR_PREFS_PREFIX + "BuildinFileCopyOption", (int)defaults.BuildinFileCopyOption),
                 ClearBuildCacheFiles = EditorPrefs.GetBool(EDITOR_PREFS_PREFIX + "ClearBuildCacheFiles",
                     defaults.ClearBuildCacheFiles),

@@ -51,19 +51,19 @@ namespace Procedure
         private async UniTaskVoid BeginDownload()
         {
             var downloader = m_resourceModule.Downloader;
-            downloader.DownloadErrorCallback = OnDownloadErrorCallback;
-            downloader.DownloadUpdateCallback = OnDownloadUpdateCallback;
-            downloader.BeginDownload();
+            downloader.DownloadError += OnDownloadErrorCallback;
+            downloader.DownloadProgressChanged += OnDownloadUpdateCallback;
+            downloader.StartDownload();
             await downloader;
 
-            if (downloader.Status != EOperationStatus.Succeed)
+            if (downloader.Status != EOperationStatus.Succeeded)
             {
                 return;
             }
             SwitchState<DownloadOverProcedure>();
         }
 
-        private void OnDownloadUpdateCallback(DownloadUpdateData data)
+        private void OnDownloadUpdateCallback(DownloadProgressChangedEventArgs data)
         {
             // 1 MB = 1024 KB = 1024 × 1024 = 1,048,576 Bytes
             const float BYTES_PER_MB = 1024f * 1024f;
@@ -100,7 +100,7 @@ namespace Procedure
             return ts.ToString(@"hh\:mm\:ss");
         }
 
-        private void OnDownloadErrorCallback(DownloadErrorData data)
+        private void OnDownloadErrorCallback(DownloadErrorEventArgs data)
         {
             // 下载补丁文件失败: {0}
             LauncherMgr.ShowMessageBox(Utility.StringUtil.Format(UpdateUIDefine.Instance.Download_File_Error_Tips, data.FileName),

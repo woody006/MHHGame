@@ -7,17 +7,17 @@ namespace DGame
             DLogger.Info(message);
         }
 
-        public void Warning(string message)
+        public void LogWarning(string message)
         {
             DLogger.Warning(message);
         }
 
-        public void Error(string message)
+        public void LogError(string message)
         {
             DLogger.Error(message);
         }
 
-        public void Exception(System.Exception exception)
+        public void LogException(System.Exception exception)
         {
             DLogger.Fatal(exception.Message);
         }

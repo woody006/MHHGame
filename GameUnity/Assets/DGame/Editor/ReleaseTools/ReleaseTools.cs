@@ -75,31 +75,6 @@ namespace DGame
         }
 
         /// <summary>
-        /// 创建加密服务实例
-        /// 用于AssetBundle文件加密
-        /// </summary>
-        private static IEncryptionServices CreateEncryptionInstance(string packageName, EBuildPipeline buildPipeline)
-        {
-            // 从配置中获取加密类名
-            var encryptionClassName =
-                AssetBundleBuilderSetting.GetPackageEncyptionServicesClassName(packageName, buildPipeline.ToString());
-            // 获取所有实现了IEncryptionServices接口的类型
-            var encryptionClassTypes = EditorTools.GetAssignableTypes(typeof(IEncryptionServices));
-            // 查找匹配的加密类
-            var classType =
-                encryptionClassTypes.Find(x => x.FullName != null && x.FullName.Equals(encryptionClassName));
-
-            if (classType != null)
-            {
-                Debug.Log($"[BuildInternal] Use Encryption: {classType}");
-                // 创建加密服务实例
-                return (IEncryptionServices)Activator.CreateInstance(classType);
-            }
-
-            return null;
-        }
-
-        /// <summary>
         /// 获取内置着色器资源包名称
         /// 注意：需要和自动收集的着色器资源包名保持一致
         /// 避免着色器被重复打包到多个AB中
@@ -107,9 +82,9 @@ namespace DGame
         private static string GetBuiltinShaderBundleName(string packageName)
         {
             // 获取唯一包名设置
-            var uniqueBundleName = AssetBundleCollectorSettingData.Setting.UniqueBundleName;
+            var uniqueBundleName = BundleCollectorSettingData.Setting.UniqueBundleName;
             // 创建着色器打包规则结果
-            var packRuleResult = DefaultPackRule.CreateShadersPackRuleResult();
+            var packRuleResult = DefaultBundlePackRule.CreateShadersPackRuleResult();
             // 生成着色器资源包名称
             return packRuleResult.GetBundleName(packageName, uniqueBundleName);
         }
@@ -266,14 +241,14 @@ namespace DGame
             IBuildPipeline pipeline;
             BuildParameters buildParameters;
 
-            if (config.BuildPipeline == EBuildPipeline.BuiltinBuildPipeline)
+            if (config.BuildPipeline == EBuildPipeline.LegacyBuildPipeline)
             {
-                var builtinBuildParameters = new BuiltinBuildParameters
+                var legacyBuildParameters = new LegacyBuildParameters
                 {
                     CompressOption = config.CompressOption,
                 };
-                pipeline = new BuiltinBuildPipeline();
-                buildParameters = builtinBuildParameters;
+                pipeline = new LegacyBuildPipeline();
+                buildParameters = legacyBuildParameters;
             }
             else
             {
@@ -288,18 +263,18 @@ namespace DGame
             }
 
             buildParameters.BuildOutputRoot = GetAbsoluteProjectPath(config.AssetBundleOutputRoot);
-            buildParameters.BuildinFileRoot = AssetBundleBuilderHelper.GetStreamingAssetsRoot();
+            buildParameters.BundledFileRoot = BundleBuilderHelper.GetStreamingAssetsRoot();
             buildParameters.BuildPipeline = config.BuildPipeline.ToString();
             buildParameters.BuildTarget = config.BuildTarget;
-            buildParameters.BuildBundleType = (int)EBuildBundleType.AssetBundle;
+            buildParameters.BuildBundleType = (int)EBundleType.AssetBundle;
             buildParameters.PackageName = config.PackageName.Trim();
             buildParameters.PackageVersion = config.PackageVersion.Trim();
             buildParameters.VerifyBuildingResult = config.VerifyBuildingResult;
             buildParameters.EnableSharePackRule = config.EnableSharePackRule;
             buildParameters.FileNameStyle = config.FileNameStyle;
-            buildParameters.BuildinFileCopyOption = config.BuildinFileCopyOption;
-            buildParameters.BuildinFileCopyParams = string.Empty;
-            buildParameters.EncryptionServices = GetEncryptionFromType(config.EncryptionType);
+            buildParameters.BundledCopyOption = config.BuildinFileCopyOption;
+            buildParameters.BundledCopyParams = string.Empty;
+            buildParameters.BundleEncryptor = GetEncryptionFromType(config.EncryptionType);
             buildParameters.ClearBuildCacheFiles = config.ClearBuildCacheFiles;
             buildParameters.UseAssetDependencyDB = config.UseAssetDependencyDB;
 
@@ -319,7 +294,7 @@ namespace DGame
 
         private static bool ProcessMinimalPackage(BuildPipelineConfig config, string outputPackageDirectory)
         {
-            string reportFileName = YooAssetSettingsData.GetBuildReportFileName(config.PackageName,
+            string reportFileName = YooAssetConfiguration.GetBuildReportFileName(config.PackageName,
                 config.PackageVersion);
             string reportPath = Path.Combine(outputPackageDirectory, reportFileName);
             if (!File.Exists(reportPath))
@@ -352,7 +327,7 @@ namespace DGame
                 }
             }
 
-            string streamingAssetsRoot = AssetBundleBuilderHelper.GetStreamingAssetsRoot();
+            string streamingAssetsRoot = BundleBuilderHelper.GetStreamingAssetsRoot();
             string packageStreamingAssetsRoot = Path.Combine(streamingAssetsRoot, config.PackageName);
             if (!Directory.Exists(packageStreamingAssetsRoot))
             {
@@ -482,7 +457,7 @@ namespace DGame
                 : Path.GetDirectoryName(playerOutputPath);
         }
 
-        private static IEncryptionServices GetEncryptionFromType(EncryptionType encryptionType)
+        private static IBundleEncryptor GetEncryptionFromType(EncryptionType encryptionType)
         {
             return encryptionType switch
             {

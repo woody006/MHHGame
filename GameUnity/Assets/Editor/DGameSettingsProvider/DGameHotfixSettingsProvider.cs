@@ -490,7 +490,7 @@ public static class DGameHotfixSettingsProvider
             EditorGUILayout.LabelField("资源包配置", EditorStyles.boldLabel);
             m_packageNames = GetBuildPackageNames().ToArray();
             m_packageNameIndex = Array.IndexOf(m_packageNames, m_packageName.stringValue);
-            var setting = AssetBundleCollectorSettingData.Setting;
+            var setting = BundleCollectorSettingData.Setting;
 
             if (m_packageNameIndex < 0)
             {
@@ -580,7 +580,7 @@ public static class DGameHotfixSettingsProvider
     {
         List<string> packageNames = new List<string>();
 
-        foreach (var package in AssetBundleCollectorSettingData.Setting.Packages)
+        foreach (var package in BundleCollectorSettingData.Setting.Packages)
         {
             packageNames.Add(package.PackageName);
         }
